@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Find a route · Waypoint{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
+{% endblock %}
+{% block body_class %}app{% endblock %}
+{% block body %}
+<aside class="panel">
+  <header class="panel-head">
+    <strong>Waypoint</strong>
+    <form method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <span>{{ session.username }}</span> <button class="link">Log out</button>
+    </form>
+  </header>
+
+  <form id="search">
+    <label>From <input id="source" placeholder="e.g. Pallavaram, Chennai" required></label>
+    <label>To <input id="destination" placeholder="e.g. Chennai Central" required></label>
+    <label>Travel by
+      <select id="mode">
+        <option value="driving">Car</option>
+        <option value="cycling">Bicycle</option>
+        <option value="walking">Walking</option>
+      </select>
+    </label>
+    <button class="btn" id="go">Compare routes</button>
+  </form>
+
+  <p id="status" role="status"></p>
+  <div id="summary" hidden></div>
+  <ol id="results"></ol>
+
+  {% if history %}
+  <details class="history">
+    <summary>Recent searches</summary>
+    <ul>
+      {% for h in history %}
+      <li><button class="link hist" data-s="{{ h.source }}" data-d="{{ h.destination }}" data-m="{{ h.mode }}">
+        {{ h.source }} to {{ h.destination }}</button> <small>{{ h.shortest_km }} km</small></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</aside>
+<div id="map" aria-label="Route map"></div>
+
+<script>
+const CSRF = "{{ csrf_token() }}";
+window.addEventListener("DOMContentLoaded", () => {
+  const map = L.map("map").setView([20.6, 78.9], 5);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {maxZoom: 19, attribution: "© OpenStreetMap contributors"}).addTo(map);
+
+  let layers = [], lines = [];
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+
+  function highlight(idx) {
+    lines.forEach((l, i) => {
+      const on = i === idx;
+      l.setStyle({color: on ? "#1f4fd8" : "#8a94a6", weight: on ? 7 : 4, opacity: on ? 1 : 0.7});
+      if (on) l.bringToFront();
+    });
+    document.querySelectorAll("#results li").forEach((li, i) => li.classList.toggle("active", i === idx));
+    if (lines[idx]) map.fitBounds(lines[idx].getBounds(), {padding: [40, 40]});
+  }
+
+  function render(data) {
+    layers.forEach(l => map.removeLayer(l)); layers = []; lines = [];
+    const results = $("results"); results.replaceChildren();
+
+    data.routes.forEach((rt, i) => {
+      const line = L.geoJSON(rt.geometry).getLayers()[0];
+      line.addTo(map); layers.push(line); lines.push(line);
+      line.on("click", () => highlight(i));
+
+      const li = el("li");
+      const head = el("div", "r-head");
+      head.append(el("span", "r-km", rt.distance_km + " km"), el("span", "r-min", rt.duration_min + " min"));
+      li.append(head);
+      const tags = el("div", "tags");
+      if (rt.is_shortest) tags.append(el("span", "tag best", "Shortest"));
+      if (rt.is_fastest) tags.append(el("span", "tag", "Fastest"));
+      if (tags.children.length) li.append(tags);
+      li.append(el("p", "via", rt.via.length ? "via " + rt.via.join(", ") : "No named roads"));
+      if (i > 0) {
+        const extra = (rt.distance_km - data.routes[0].distance_km).toFixed(2);
+        li.append(el("p", "diff", "+" + extra + " km vs shortest"));
+      }
+      li.addEventListener("click", () => highlight(i));
+      results.append(li);
+    });
+
+    [data.source, data.destination].forEach((p, i) => {
+      const m = L.marker([p.lat, p.lon]).addTo(map).bindPopup((i ? "End: " : "Start: ") + p.name);
+      layers.push(m);
+    });
+
+    const s = $("summary"); s.hidden = false;
+    s.textContent = data.routes.length + (data.routes.length === 1 ? " route" : " routes") +
+      " found. Straight-line distance is " + data.straight_line_km + " km.";
+    highlight(0);
+  }
+
+  async function search() {
+    const body = {source: $("source").value, destination: $("destination").value, mode: $("mode").value};
+    $("status").textContent = "Finding routes…"; $("go").disabled = true;
+    try {
+      const res = await fetch("/api/routes", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-CSRF-Token": CSRF},
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (res.status === 401) { location.href = "/login"; return; }
+      if (!res.ok) { $("status").textContent = data.error; return; }
+      $("status").textContent = "";
+      render(data);
+    } catch (e) {
+      $("status").textContent = "Couldn't reach the server. Check your connection.";
+    } finally { $("go").disabled = false; }
+  }
+
+  $("search").addEventListener("submit", e => { e.preventDefault(); search(); });
+  document.querySelectorAll(".hist").forEach(b => b.addEventListener("click", () => {
+    $("source").value = b.dataset.s; $("destination").value = b.dataset.d; $("mode").value = b.dataset.m;
+    search();
+  }));
+});
+</script>
+{% endblock %}

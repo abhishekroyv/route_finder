@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block body_class %}auth{% endblock %}
+{% block body %}
+<main class="auth-wrap">
+  <section class="auth-art" aria-hidden="true">
+    <svg viewBox="0 0 400 300" role="img">
+      <path d="M30 250 C120 250 120 60 210 60 S320 50 370 50" class="p-alt"/>
+      <path d="M30 250 C150 250 190 250 250 180 S330 60 370 50" class="p-alt"/>
+      <path d="M30 250 C110 200 170 140 250 120 S340 70 370 50" class="p-best"/>
+      <circle cx="30" cy="250" r="9" class="dot"/><circle cx="370" cy="50" r="9" class="dot end"/>
+    </svg>
+    <h1>Waypath</h1>
+    <p>See every way to get there, and which one is shortest.</p>
+  </section>
+  <section class="auth-card">
+    {% block form %}{% endblock %}
+  </section>
+</main>
+{% endblock %}
